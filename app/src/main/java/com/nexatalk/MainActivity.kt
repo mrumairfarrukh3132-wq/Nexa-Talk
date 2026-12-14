@@ -76,7 +76,6 @@ fun NexaTalkApp() {
     var status by remember { mutableStateOf("Not connected") }
     var draft by remember { mutableStateOf("") }
     var selectedTarget by remember { mutableStateOf("*") }
-    var speakerOn by remember { mutableStateOf(true) }
     var volume by remember { mutableFloatStateOf(0.8f) }
     val peers = remember { mutableStateListOf<TalkPeer>() }
     val messages = remember { mutableStateListOf<ChatLine>().apply { addAll(loadMessages(context)) } }
@@ -94,7 +93,7 @@ fun NexaTalkApp() {
             { status = it })
         engine = local
         connected = true
-        local.setSpeaker(speakerOn)
+        local.setSpeaker(true)
         local.setVolume(volume)
         local.start()
     }
@@ -208,12 +207,23 @@ fun NexaTalkApp() {
                         if (selectedTarget != "*" && peers.none { it.id == selectedTarget }) {
                             Text("Selected device is offline or not discovered. Select another device from Devices.", color = Coral, fontSize = 11.sp)
                         }
-                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                            items(messages.filter { selectedTarget == "*" || it.target == selectedTarget || (it.sender == "You" && it.target == selectedTarget) }) { item ->
-                                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(12.dp)) {
-                                    Column(Modifier.fillMaxWidth().padding(11.dp)) {
-                                        Text(if (item.sender == "You") "You" else item.sender, color = Purple, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                        Text(item.message, color = Color.White, fontSize = 14.sp)
+                        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                            items(messages.filter { selectedTarget == "*" || it.target == selectedTarget || it.sender == selectedTarget }) { item ->
+                                val mine = item.sender == "You"
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = if (mine) Arrangement.End else Arrangement.Start) {
+                                    Card(
+                                        modifier = Modifier.widthIn(max = 300.dp),
+                                        colors = CardDefaults.cardColors(containerColor = if (mine) Color(0xFF6844B8) else Color(0xFF292B3D)),
+                                        shape = RoundedCornerShape(
+                                            topStart = 19.dp, topEnd = 19.dp,
+                                            bottomStart = if (mine) 19.dp else 5.dp,
+                                            bottomEnd = if (mine) 5.dp else 19.dp
+                                        )
+                                    ) {
+                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                            Text(if (mine) "You" else item.sender, color = if (mine) Color(0xFFE6D9FF) else Color(0xFF9FE4D0), fontWeight = FontWeight.Bold, fontSize = 10.sp)
+                                            Text(item.message, color = Color.White, fontSize = 14.sp)
+                                        }
                                     }
                                 }
                             }
@@ -234,10 +244,8 @@ fun NexaTalkApp() {
                                 Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
                                     Column(Modifier.fillMaxWidth().padding(15.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                         Text("AUDIO CONTROLS", color = Purple, fontWeight = FontWeight.Bold, fontSize = 11.sp)
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
-                                            Text("Play voice on speaker", color = Color.White)
-                                            Switch(checked = speakerOn, onCheckedChange = { speakerOn = it; engine?.setSpeaker(it) })
-                                        }
+                                        Text("Voice output: Phone loudspeaker", color = Color(0xFF72D99A), fontWeight = FontWeight.SemiBold)
+                                        Text("Incoming voice will play on the main loudspeaker, not the small call earpiece.", color = Color.LightGray, fontSize = 11.sp)
                                         Text("Playback volume", color = Color.White)
                                         Slider(value = volume, onValueChange = { volume = it; engine?.setVolume(it) })
                                         Text("${(volume * 100).toInt()}%", color = Color.LightGray, fontSize = 11.sp)
