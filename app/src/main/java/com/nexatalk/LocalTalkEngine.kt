@@ -14,7 +14,7 @@ import java.net.MulticastSocket
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
- * LAN-only voice and text transport. All peers must be on the same reachable Wi-Fi/hotspot LAN.
+ * Local-LAN voice and text transport. All peers must be on the same reachable Wi-Fi/hotspot LAN.
  * Audio uses multicast PCM; chat uses UDP broadcast. Routers may block multicast/broadcast.
  */
 class LocalTalkEngine(
@@ -32,10 +32,11 @@ class LocalTalkEngine(
     private val appContext = context.applicationContext
     private val running = AtomicBoolean(false)
     private val transmitting = AtomicBoolean(false)
-    private val wifi = appContext.applicationContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
+    private val wifi = appContext.getSystemService(Context.WIFI_SERVICE) as WifiManager
     private var multicastLock: WifiManager.MulticastLock? = null
     private var chatSocket: DatagramSocket? = null
     private var audioSocket: MulticastSocket? = null
+    private var audioTxSocket: DatagramSocket? = null
     private var recorder: AudioRecord? = null
     private var player: AudioTrack? = null
     private val nickname = "Nexa-" + (System.currentTimeMillis() % 10000)
@@ -55,7 +56,7 @@ class LocalTalkEngine(
     }
 
     fun sendText(text: String) {
-        if (text.isBlank()) return
+        if (text.isBlank() || !running.get()) return
         sendChat("CHAT", text.trim())
     }
 
@@ -77,6 +78,7 @@ class LocalTalkEngine(
             }
             recorder = audio
             try {
+                audioTxSocket = DatagramSocket()
                 audio.startRecording()
                 val group = InetAddress.getByName(AUDIO_GROUP)
                 val packetData = ByteArray(640)
@@ -85,15 +87,17 @@ class LocalTalkEngine(
                     val count = audio.read(packetData, 0, packetData.size)
                     if (count > 0) {
                         val packet = DatagramPacket(packetData, count, group, AUDIO_PORT)
-                        audioSocket?.send(packet)
+                        audioTxSocket?.send(packet)
                     }
                 }
             } catch (e: Exception) {
-                onStatus("Voice transmission stopped: ${e.localizedMessage}")
+                if (running.get()) onStatus("Voice transmission stopped: ${e.localizedMessage}")
             } finally {
                 try { audio.stop() } catch (_: Exception) {}
                 audio.release()
                 recorder = null
+                try { audioTxSocket?.close() } catch (_: Exception) {}
+                audioTxSocket = null
                 transmitting.set(false)
                 if (running.get()) onStatus("Connected — hold TALK to speak")
             }
@@ -162,7 +166,7 @@ class LocalTalkEngine(
                 socket.close()
                 if (type == "CHAT") onMessage("You", text)
             } catch (e: Exception) {
-                onStatus("Message not sent: ${e.localizedMessage}")
+                if (running.get()) onStatus("Message not sent: ${e.localizedMessage}")
             }
         }, "Nexa-chat-tx").start()
     }
@@ -171,8 +175,11 @@ class LocalTalkEngine(
         running.set(false)
         transmitting.set(false)
         try { chatSocket?.close() } catch (_: Exception) {}
-        try { audioSocket?.close() } catch (_: Exception) {}
         try { audioSocket?.leaveGroup(InetAddress.getByName(AUDIO_GROUP)) } catch (_: Exception) {}
+        try { audioSocket?.close() } catch (_: Exception) {}
+        audioSocket = null
+        try { audioTxSocket?.close() } catch (_: Exception) {}
+        audioTxSocket = null
         try { player?.stop() } catch (_: Exception) {}
         player?.release()
         player = null
