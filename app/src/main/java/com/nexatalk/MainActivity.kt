@@ -16,6 +16,8 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.core.*
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -109,6 +111,7 @@ fun NexaTalkApp() {
     var draft by remember { mutableStateOf("") }
     var selectedTarget by remember { mutableStateOf("*") }
     var volume by remember { mutableFloatStateOf(0.8f) }
+    var talkPressed by remember { mutableStateOf(false) }
     val peers = remember { mutableStateListOf<TalkPeer>() }
     val messages = remember { mutableStateListOf<ChatLine>().apply { addAll(loadMessages(context)) } }
     var engine by remember { mutableStateOf<LocalTalkEngine?>(null) }
@@ -189,25 +192,47 @@ fun NexaTalkApp() {
                             Text("Private target: ${peers.firstOrNull { it.id == selectedTarget }?.name ?: selectedTarget}", color = Color.LightGray, fontSize = 12.sp)
                         }
                         Spacer(Modifier.height(22.dp))
+                        val pulse by rememberInfiniteTransition(label = "talkPulse").animateFloat(
+                            initialValue = 1f, targetValue = 1.13f,
+                            animationSpec = infiniteRepeatable(tween(650, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+                            label = "pulseScale"
+                        )
+                        val pressScale by animateFloatAsState(if (talkPressed) 0.94f else 1f, spring(dampingRatio = 0.48f), label = "pressScale")
                         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            Box(Modifier.size(236.dp).background(Purple.copy(alpha = .14f), CircleShape), contentAlignment = Alignment.Center) {
-                                Box(Modifier.size(178.dp).background(Coral, CircleShape).pointerInput(connected, permissionGranted, selectedTarget) {
-                                    detectTapGestures(onPress = {
-                                        if (!connected) status = "Connect first"
-                                        else if (peers.isEmpty()) status = "No other device found yet"
-                                        else if (!permissionGranted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                        else {
-                                            engine?.startTalking(selectedTarget)
-                                            tryAwaitRelease()
-                                            engine?.stopTalking()
-                                        }
-                                    })
-                                }, contentAlignment = Alignment.Center) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(34.dp))
-                                        Text("HOLD TO TALK", color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.Black)
-                                        Text("Release to stop", color = Color.White, fontSize = 10.sp)
-                                    }
+                            Box(Modifier.size(258.dp).graphicsLayer {
+                                scaleX = if (talkPressed) pulse else 1f
+                                scaleY = if (talkPressed) pulse else 1f
+                                alpha = if (talkPressed) 0.28f else 0.12f
+                            }.background(Brush.linearGradient(listOf(Purple, Coral)), CircleShape))
+                            Box(Modifier.size(218.dp).graphicsLayer {
+                                scaleX = if (talkPressed) 1.08f else 1f
+                                scaleY = if (talkPressed) 1.08f else 1f
+                                alpha = if (talkPressed) 0.30f else 0.10f
+                            }.background(Purple, CircleShape))
+                            Box(
+                                Modifier.size(178.dp).graphicsLayer { scaleX = pressScale; scaleY = pressScale }
+                                    .background(Brush.linearGradient(if (talkPressed) listOf(Color(0xFFFF8A65), Color(0xFFFF3D81)) else listOf(Coral, Purple)), CircleShape)
+                                    .pointerInput(connected, permissionGranted, selectedTarget) {
+                                        detectTapGestures(onPress = {
+                                            if (!connected) status = "Connect first"
+                                            else if (peers.isEmpty()) status = "No other device found yet"
+                                            else if (!permissionGranted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                            else {
+                                                talkPressed = true
+                                                engine?.startTalking(selectedTarget)
+                                                try { tryAwaitRelease() } finally {
+                                                    talkPressed = false
+                                                    engine?.stopTalking()
+                                                }
+                                            }
+                                        })
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Icon(Icons.Default.Mic, null, tint = Color.White, modifier = Modifier.size(if (talkPressed) 42.dp else 34.dp))
+                                    Text(if (talkPressed) "TALKING..." else "HOLD TO TALK", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black)
+                                    Text(if (talkPressed) "Keep holding" else "Release to stop", color = Color.White, fontSize = 10.sp)
                                 }
                             }
                         }
