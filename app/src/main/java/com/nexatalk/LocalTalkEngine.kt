@@ -55,6 +55,7 @@ class LocalTalkEngine(
 
     fun start() {
         if (!running.compareAndSet(false, true)) return
+        setSpeaker(true)
         try {
             wifiLock = wifi.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "NexaTalkWifi").apply { setReferenceCounted(false); acquire() }
         } catch (_: Exception) {}
@@ -206,6 +207,9 @@ class LocalTalkEngine(
             }
             audioSocket = socket
             val min = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = true
             val track = AudioTrack(AudioManager.STREAM_VOICE_CALL, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192), AudioTrack.MODE_STREAM)
             player = track
             track.play()
