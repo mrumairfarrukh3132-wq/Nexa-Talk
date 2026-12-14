@@ -113,14 +113,24 @@ fun NexaTalkApp() {
     val messages = remember { mutableStateListOf<ChatLine>().apply { addAll(loadMessages(context)) } }
     var engine by remember { mutableStateOf<LocalTalkEngine?>(null) }
     var permissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }\n    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }\n\n    LaunchedEffect(Unit) {\n        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)\n        }\n    }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
 
     LaunchedEffect(messages.size) { saveMessages(context, messages.toList()) }
 
     fun connect() {
         if (engine != null) return
         val local = LocalTalkEngine(context,
-            { sender, target, message, isPrivate ->\n                messages.add(ChatLine(sender, target, message))\n                if (isPrivate) showPrivateMessageNotification(context, peers.firstOrNull { it.id == sender }?.name ?: sender, message)\n            },
+            { sender, target, message, isPrivate ->
+                messages.add(ChatLine(sender, target, message))
+                if (isPrivate) showPrivateMessageNotification(context, peers.firstOrNull { it.id == sender }?.name ?: sender, message)
+            },
             { found -> peers.clear(); peers.addAll(found) },
             { status = it })
         engine = local
@@ -143,20 +153,21 @@ fun NexaTalkApp() {
 
     MaterialTheme(colorScheme = darkColorScheme(background = Ink, surface = Panel, primary = Purple, secondary = Coral, onBackground = Color.White, onSurface = Color.White)) {
         Scaffold(containerColor = Ink, bottomBar = {
-            NavigationBar(containerColor = Panel) {
+            NavigationBar(containerColor = Color(0xFF12121F), tonalElevation = 12.dp) {
                 NavigationBarItem(selected = tab == 0, onClick = { tab = 0 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("Talk") })
                 NavigationBarItem(selected = tab == 1, onClick = { tab = 1 }, icon = { Icon(Icons.Default.Groups, null) }, label = { Text("Devices") })
                 NavigationBarItem(selected = tab == 2, onClick = { tab = 2 }, icon = { Icon(Icons.Default.Chat, null) }, label = { Text("Chats") })
                 NavigationBarItem(selected = tab == 3, onClick = { tab = 3 }, icon = { Icon(Icons.Default.Settings, null) }, label = { Text("Settings") })
             }
         }) { padding ->
-            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Ink, Color(0xFF211638)))).padding(padding).padding(horizontal = 18.dp, vertical = 16.dp)) {
-                Text("NEXA TALK", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 3.sp)
+            Column(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color(0xFF090912), Color(0xFF171326), Color(0xFF241638)))).padding(padding).padding(horizontal = 18.dp, vertical = 16.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) { Box(Modifier.size(42.dp).background(Brush.linearGradient(listOf(Purple, Coral)), RoundedCornerShape(14.dp)), contentAlignment = Alignment.Center) { Icon(Icons.Default.Groups, null, tint = Color.White, modifier = Modifier.size(23.dp)) }; Column { Text("NEXA TALK", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Black, letterSpacing = 2.sp); Text("Stay close. Talk freely.", color = Color(0xFFB7AEC9), fontSize = 10.sp) } }; Box(Modifier.background(if (connected) Color(0xFF153B32) else Color(0xFF30253D), RoundedCornerShape(50)).padding(horizontal = 11.dp, vertical = 7.dp)) { Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) { Box(Modifier.size(7.dp).background(if (connected) Color(0xFF56E0A2) else Color(0xFFFFB45C), CircleShape)); Text(if (connected) "ONLINE" else "OFFLINE", color = Color.White, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp) } } }
                 Spacer(Modifier.height(5.dp))
-                Text(when(tab) { 0 -> "Push to talk"; 1 -> "Connected devices"; 2 -> "Messages"; else -> "App settings" }, color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+                Text(when(tab) { 0 -> "Push to talk"; 1 -> "Your devices"; 2 -> "Your conversations"; else -> "Personalize Nexa" }, color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.ExtraBold)
+                Text(when(tab) { 0 -> "Instant voice, right where you need it."; 1 -> "People sharing your local network."; 2 -> "Private and group messages."; else -> "Make your experience yours." }, color = Color(0xFFB7AEC9), fontSize = 12.sp)
                 Spacer(Modifier.height(14.dp))
-                Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-                    Row(Modifier.fillMaxWidth().padding(13.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+                Card(colors = CardDefaults.cardColors(containerColor = Color.Transparent), modifier = Modifier.fillMaxWidth().background(Brush.linearGradient(listOf(Color(0xFF30204B), Color(0xFF1B1B2D))), RoundedCornerShape(20.dp)), shape = RoundedCornerShape(20.dp)) {
+                    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 15.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
                         Column(Modifier.weight(1f)) {
                             Text(if (connected) "LOCAL NETWORK" else "DISCONNECTED", color = Purple, fontWeight = FontWeight.Bold, fontSize = 10.sp, letterSpacing = 1.sp)
                             Text(status, color = Color.White, fontSize = 12.sp)
@@ -215,7 +226,7 @@ fun NexaTalkApp() {
                         } else {
                             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(peers, key = { it.id }) { peer ->
-                                    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+                                    Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF202033)), shape = RoundedCornerShape(18.dp), elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)) {
                                         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
                                             Column(Modifier.weight(1f)) {
                                                 Text(peer.name, color = Color.White, fontWeight = FontWeight.Bold)
@@ -252,7 +263,7 @@ fun NexaTalkApp() {
                                             bottomEnd = if (mine) 5.dp else 19.dp
                                         )
                                     ) {
-                                        Column(Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                        Column(Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
                                             Text(if (mine) "You" else item.sender, color = if (mine) Color(0xFFE6D9FF) else Color(0xFF9FE4D0), fontWeight = FontWeight.Bold, fontSize = 10.sp)
                                             Text(item.message, color = Color.White, fontSize = 14.sp)
                                         }
@@ -261,13 +272,13 @@ fun NexaTalkApp() {
                             }
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), placeholder = { Text("Write a message") }, singleLine = true)
+                            OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp), placeholder = { Text("Write a message…") }, singleLine = true)
                             Spacer(Modifier.width(7.dp))
                             Button(onClick = {
                                 if (!connected) connect()
                                 engine?.sendText(draft, selectedTarget)
                                 draft = ""
-                            }, enabled = draft.isNotBlank()) { Text("Send") }
+                            }, enabled = draft.isNotBlank(), shape = RoundedCornerShape(15.dp), contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp)) { Text("Send") }
                         }
                     }
                     else -> {
