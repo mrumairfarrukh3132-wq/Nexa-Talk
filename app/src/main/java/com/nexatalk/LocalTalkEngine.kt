@@ -134,15 +134,15 @@ class LocalTalkEngine(
         speakerEnabled = enabled
         try {
             @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = enabled
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION\n            audioManager.isSpeakerphoneOn = enabled
         } catch (_: Exception) {}
     }
 
     fun setVolume(value: Float) {
         selectedVolume = value.coerceIn(0f, 1f)
         try {
-            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
-            audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, (max * selectedVolume).toInt(), 0)
+            val max = audioManager.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)
+            audioManager.setStreamVolume(AudioManager.STREAM_VOICE_CALL, (max * selectedVolume).toInt(), 0)
         } catch (_: Exception) {}
     }
 
@@ -187,7 +187,7 @@ class LocalTalkEngine(
                     }
                     parts.size == 4 && parts[0] == "T" && parts[1] != nickname -> {
                         val target = parts[2]
-                        if (target == "*" || target == nickname) ui { onMessage(parts[1], target, parts[3]) }
+                        if (target == "*" || target == nickname) ui { onMessage(parts[1], parts[1], parts[3]) }
                     }
                 }
             }
@@ -205,7 +205,7 @@ class LocalTalkEngine(
             }
             audioSocket = socket
             val min = AudioTrack.getMinBufferSize(SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT)
-            val track = AudioTrack(AudioManager.STREAM_MUSIC, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192), AudioTrack.MODE_STREAM)
+            val track = AudioTrack(AudioManager.STREAM_VOICE_CALL, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192), AudioTrack.MODE_STREAM)
             player = track
             track.play()
             val buffer = ByteArray(1500)
