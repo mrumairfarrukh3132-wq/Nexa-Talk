@@ -214,16 +214,23 @@ fun NexaTalkApp() {
                                     .background(Brush.linearGradient(if (talkPressed) listOf(Color(0xFFFF8A65), Color(0xFFFF3D81)) else listOf(Coral, Purple)), CircleShape)
                                     .pointerInput(connected, permissionGranted, selectedTarget) {
                                         detectTapGestures(onPress = {
-                                            if (!connected) status = "Connect first"
-                                            else if (peers.isEmpty()) status = "No other device found yet"
-                                            else if (!permissionGranted) permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            else {
-                                                talkPressed = true
-                                                engine?.startTalking(selectedTarget)
-                                                try { tryAwaitRelease() } finally {
-                                                    talkPressed = false
-                                                    engine?.stopTalking()
+                                            // Animate immediately on every press, even before a peer is discovered.
+                                            talkPressed = true
+                                            var voiceStarted = false
+                                            try {
+                                                when {
+                                                    !connected -> status = "Connect first"
+                                                    peers.isEmpty() -> status = "No other device found yet"
+                                                    !permissionGranted -> permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                    else -> {
+                                                        engine?.startTalking(selectedTarget)
+                                                        voiceStarted = true
+                                                    }
                                                 }
+                                                tryAwaitRelease()
+                                            } finally {
+                                                talkPressed = false
+                                                if (voiceStarted) engine?.stopTalking()
                                             }
                                         })
                                     },
