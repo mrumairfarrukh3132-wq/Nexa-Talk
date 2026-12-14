@@ -134,7 +134,8 @@ class LocalTalkEngine(
         speakerEnabled = enabled
         try {
             @Suppress("DEPRECATION")
-            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION\n            audioManager.isSpeakerphoneOn = enabled
+            audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
+            audioManager.isSpeakerphoneOn = enabled
         } catch (_: Exception) {}
     }
 
