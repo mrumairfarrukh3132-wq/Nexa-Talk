@@ -21,7 +21,7 @@ data class TalkPeer(val id: String, val name: String, val lastSeen: Long)
 
 class LocalTalkEngine(
     context: Context,
-    private val onMessage: (String, String, String) -> Unit,
+    private val onMessage: (String, String, String, Boolean) -> Unit,
     private val onPeers: (List<TalkPeer>) -> Unit,
     private val onStatus: (String) -> Unit
 ) {
@@ -75,7 +75,7 @@ class LocalTalkEngine(
                 socket.broadcast = true
                 socket.send(DatagramPacket(bytes, bytes.size, InetAddress.getByName("255.255.255.255"), CHAT_PORT))
                 socket.close()
-                ui { onMessage("You", target, clean) }
+                ui { onMessage("You", target, clean, false) }
             } catch (e: Exception) {
                 ui { onStatus("Message failed: ${e.localizedMessage ?: "network error"}") }
             }
@@ -189,7 +189,7 @@ class LocalTalkEngine(
                     }
                     parts.size == 4 && parts[0] == "T" && parts[1] != nickname -> {
                         val target = parts[2]
-                        if (target == "*" || target == nickname) ui { onMessage(parts[1], parts[1], parts[3]) }
+                        if (target == "*" || target == nickname) ui { onMessage(parts[1], parts[1], parts[3], target == nickname) }
                     }
                 }
             }
