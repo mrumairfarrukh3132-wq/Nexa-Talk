@@ -2,6 +2,12 @@ package com.nexatalk
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
 import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Build
@@ -44,8 +50,34 @@ private val Coral = Color(0xFFFF526B)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel("private_messages", "Private messages", NotificationManager.IMPORTANCE_HIGH).apply {
+                description = "Notifications for new private Nexa Talk messages"
+                enableVibration(true)
+            }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
         setContent { NexaTalkApp() }
     }
+}
+
+private fun showPrivateMessageNotification(context: Context, sender: String, message: String) {
+    if (Build.VERSION.SDK_INT >= 33 &&
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return
+    val intent = Intent(context, MainActivity::class.java).apply {
+        flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+    }
+    val pending = PendingIntent.getActivity(context, 0, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+    val notification = NotificationCompat.Builder(context, "private_messages")
+        .setSmallIcon(android.R.drawable.sym_action_chat)
+        .setContentTitle("New message from $sender")
+        .setContentText(message)
+        .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+        .setPriority(NotificationCompat.PRIORITY_HIGH)
+        .setAutoCancel(true)
+        .setContentIntent(pending)
+        .build()
+    NotificationManagerCompat.from(context).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
 }
 
 data class ChatLine(val sender: String, val target: String, val message: String)
@@ -81,14 +113,14 @@ fun NexaTalkApp() {
     val messages = remember { mutableStateListOf<ChatLine>().apply { addAll(loadMessages(context)) } }
     var engine by remember { mutableStateOf<LocalTalkEngine?>(null) }
     var permissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
+    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }\n    val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }\n\n    LaunchedEffect(Unit) {\n        if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {\n            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)\n        }\n    }
 
     LaunchedEffect(messages.size) { saveMessages(context, messages.toList()) }
 
     fun connect() {
         if (engine != null) return
         val local = LocalTalkEngine(context,
-            { sender, target, message -> messages.add(ChatLine(sender, target, message)) },
+            { sender, target, message, isPrivate ->\n                messages.add(ChatLine(sender, target, message))\n                if (isPrivate) showPrivateMessageNotification(context, peers.firstOrNull { it.id == sender }?.name ?: sender, message)\n            },
             { found -> peers.clear(); peers.addAll(found) },
             { status = it })
         engine = local
