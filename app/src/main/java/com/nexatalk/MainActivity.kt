@@ -140,9 +140,13 @@ fun NexaTalkApp() {
                     bitmap.recycle()
                     if (file.length() > 8L * 1024L * 1024L) imagePickerStatus = "Photo is too large (max 8 MB)"
                     else {
-                        if (engine == null) connect()
-                        engine?.sendImage(file, selectedTarget)
-                        imagePickerStatus = "Sending photo…"
+                        val activeEngine = engine
+                        if (activeEngine == null || !connected) {
+                            imagePickerStatus = "Pehle Connect karein, phir photo send karein"
+                        } else {
+                            activeEngine.sendImage(file, selectedTarget)
+                            imagePickerStatus = "Sending photo…"
+                        }
                     }
                 }
             } catch (e: Exception) { imagePickerStatus = "Photo error: " + (e.localizedMessage ?: "unknown") }
