@@ -166,7 +166,7 @@ fun NexaTalkApp() {
             },
             { found -> peers.clear(); peers.addAll(found) },
             { status = it },
-            { sender, target, file -> messages.add(ChatLine(if (sender == "You") "You" else sender, if (target == "*") "*" else sender, "", file.absolutePath)) })
+            { sender, target, file -> messages.add(ChatLine(if (sender == "You") "You" else sender, if (sender == "You" || target == "*") target else sender, "", file.absolutePath)) })
         engine = local
         connected = true
         local.setSpeaker(true)
