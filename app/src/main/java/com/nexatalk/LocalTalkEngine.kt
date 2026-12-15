@@ -17,17 +17,20 @@ import java.net.InetSocketAddress
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 
-data class TalkPeer(val id: String, val name: String, val lastSeen: Long)
+data class TalkPeer(val id: String, val name: String, val lastSeen: Long, val address: String)
 
 class LocalTalkEngine(
     context: Context,
     private val onMessage: (String, String, String, Boolean) -> Unit,
     private val onPeers: (List<TalkPeer>) -> Unit,
-    private val onStatus: (String) -> Unit
+    private val onStatus: (String) -> Unit,
+    private val onImage: (String, String, java.io.File) -> Unit
 ) {
     companion object {
         private const val CHAT_PORT = 47821
         private const val AUDIO_PORT = 47822
+        private const val IMAGE_PORT = 47823
+        private const val MAX_IMAGE_BYTES = 8L * 1024L * 1024L
         private const val SAMPLE_RATE = 16000
         private const val HEARTBEAT_MS = 3000L
         private const val PEER_TIMEOUT_MS = 12000L
@@ -61,6 +64,7 @@ class LocalTalkEngine(
         } catch (_: Exception) {}
         Thread({ receiveChat() }, "Nexa-chat-rx").start()
         Thread({ receiveAudio() }, "Nexa-audio-rx").start()
+        Thread({ receiveImages() }, "Nexa-image-rx").start()
         Thread({ heartbeatLoop() }, "Nexa-discovery").start()
         ui { onStatus("Searching for devices on this Wi-Fi / hotspot") }
     }
@@ -80,6 +84,83 @@ class LocalTalkEngine(
                 ui { onStatus("Message failed: ${e.localizedMessage ?: "network error"}") }
             }
         }, "Nexa-chat-tx").start()
+    }
+
+
+    fun sendImage(file: java.io.File, target: String = "*") {
+        if (!running.get() || !file.exists() || file.length() < 1 || file.length() > MAX_IMAGE_BYTES) {
+            ui { onStatus("Image must be under 8 MB and connection must be active") }
+            return
+        }
+        val recipients = if (target == "*") peers.values.toList() else peers.values.filter { it.id == target }
+        if (recipients.isEmpty()) {
+            ui { onStatus("No recipient found on this network") }
+            return
+        }
+        Thread({
+            var sent = 0
+            recipients.forEach { peer ->
+                try {
+                    java.net.Socket().use { socket ->
+                        socket.connect(InetSocketAddress(peer.address, IMAGE_PORT), 5000)
+                        socket.soTimeout = 15000
+                        val out = java.io.DataOutputStream(socket.getOutputStream())
+                        out.writeUTF(nickname)
+                        out.writeUTF(target)
+                        out.writeUTF("photo.jpg")
+                        out.writeLong(file.length())
+                        file.inputStream().use { input -> input.copyTo(out) }
+                        out.flush()
+                        sent++
+                    }
+                } catch (_: Exception) {}
+            }
+            ui {
+                if (sent > 0) {
+                    onImage("You", target, file)
+                    onStatus("Photo sent to $sent device(s)")
+                } else onStatus("Photo could not be sent. Check same Wi-Fi/hotspot.")
+            }
+        }, "Nexa-image-tx").start()
+    }
+
+    private fun receiveImages() {
+        try {
+            java.net.ServerSocket(IMAGE_PORT).use { server ->
+                while (running.get()) {
+                    val socket = try { server.accept() } catch (_: Exception) { if (!running.get()) break else continue }
+                    Thread({
+                        socket.use { client ->
+                            try {
+                                client.soTimeout = 15000
+                                val input = java.io.DataInputStream(client.getInputStream())
+                                val sender = input.readUTF()
+                                val target = input.readUTF()
+                                input.readUTF()
+                                val size = input.readLong()
+                                if ((target == "*" || target == nickname) && size > 0 && size <= MAX_IMAGE_BYTES) {
+                                    val dir = java.io.File(app.filesDir, "received_images").apply { mkdirs() }
+                                    val imageFile = java.io.File(dir, "photo_" + System.currentTimeMillis() + "_" + sender.take(8) + ".jpg")
+                                    imageFile.outputStream().use { output ->
+                                        val buffer = ByteArray(8192)
+                                        var remaining = size
+                                        while (remaining > 0) {
+                                            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining).toInt())
+                                            if (count < 0) throw java.io.EOFException("Incomplete image")
+                                            output.write(buffer, 0, count)
+                                            remaining -= count
+                                        }
+                                    }
+                                    ui { onImage(sender, target, imageFile) }
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }, "Nexa-image-client").start()
+                }
+            }
+        } catch (e: Exception) {
+            if (running.get()) ui { onStatus("Photo receiver error: " + (e.localizedMessage ?: "network error")) }
+        }
     }
 
     fun startTalking(target: String = "*") {
@@ -184,7 +265,7 @@ class LocalTalkEngine(
                 val parts = raw.split("|", limit = 4)
                 when {
                     parts.size >= 3 && parts[0] == "P" && parts[1] != nickname -> {
-                        peers[parts[1]] = TalkPeer(parts[1], parts[2], System.currentTimeMillis())
+                        peers[parts[1]] = TalkPeer(parts[1], parts[2], System.currentTimeMillis(), packet.address.hostAddress ?: "")
                         ui { onPeers(peers.values.sortedBy { it.name.lowercase() }) }
                     }
                     parts.size == 4 && parts[0] == "T" && parts[1] != nickname -> {
