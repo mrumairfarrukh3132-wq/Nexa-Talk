@@ -173,7 +173,7 @@ class LocalTalkEngine(
                 return@Thread
             }
             val audio = try {
-                AudioRecord(MediaRecorder.AudioSource.VOICE_COMMUNICATION, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 4096))
+                AudioRecord(MediaRecorder.AudioSource.MIC, SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 8192))
             } catch (e: Exception) {
                 transmitting.set(false)
                 ui { onStatus("Microphone error: ${e.localizedMessage}") }
@@ -181,19 +181,27 @@ class LocalTalkEngine(
             }
             recorder = audio
             try {
-                val tx = DatagramSocket().apply { broadcast = true }
+                if (audio.state != AudioRecord.STATE_INITIALIZED) throw IllegalStateException("Microphone recorder did not initialize")
+                val recipients = if (target == "*") peers.values.toList() else peers.values.filter { it.id == target }
+                if (recipients.isEmpty()) throw IllegalStateException("No connected recipient found")
+                val tx = DatagramSocket()
                 audioTxSocket = tx
                 audio.startRecording()
+                if (audio.recordingState != AudioRecord.RECORDSTATE_RECORDING) throw IllegalStateException("Microphone did not start recording")
                 val raw = ByteArray(640)
-                ui { onStatus("LIVE — speaking to ${if (target == "*") "all devices" else "selected device"}") }
+                ui { onStatus("LIVE — microphone active, sending voice") }
                 while (running.get() && transmitting.get()) {
-                    val count = audio.read(raw, 0, raw.size)
+                    val count = audio.read(raw, 0, raw.size, AudioRecord.READ_BLOCKING)
                     if (count > 0) {
                         val header = "V|$nickname|$target\n".toByteArray(Charsets.UTF_8)
                         val packet = ByteArray(header.size + count)
                         System.arraycopy(header, 0, packet, 0, header.size)
                         System.arraycopy(raw, 0, packet, header.size, count)
-                        tx.send(DatagramPacket(packet, packet.size, InetAddress.getByName("255.255.255.255"), AUDIO_PORT))
+                        recipients.forEach { peer ->
+                            tx.send(DatagramPacket(packet, packet.size, InetAddress.getByName(peer.address), AUDIO_PORT))
+                        }
+                    } else if (count < 0) {
+                        throw IllegalStateException("Microphone read failed (code $count)")
                     }
                 }
             } catch (e: Exception) {
@@ -291,7 +299,11 @@ class LocalTalkEngine(
             audioManager.mode = AudioManager.MODE_IN_COMMUNICATION
             @Suppress("DEPRECATION")
             audioManager.isSpeakerphoneOn = true
-            val track = AudioTrack(AudioManager.STREAM_VOICE_CALL, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192), AudioTrack.MODE_STREAM)
+            val track = AudioTrack(AudioManager.STREAM_MUSIC, SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_16BIT, maxOf(min * 2, 16384), AudioTrack.MODE_STREAM)
+            if (track.state != AudioTrack.STATE_INITIALIZED) {
+                track.release()
+                throw IllegalStateException("Speaker audio player could not initialize")
+            }
             player = track
             track.play()
             val buffer = ByteArray(1500)
@@ -307,7 +319,8 @@ class LocalTalkEngine(
                 val length = packet.offset + packet.length - start
                 if (length > 0) {
                     track.setVolume(selectedVolume)
-                    track.write(packet.data, start, length)
+                    val written = track.write(packet.data, start, length, AudioTrack.WRITE_BLOCKING)
+                    if (written < 0) throw IllegalStateException("Speaker playback failed (code $written)")
                 }
             }
         } catch (e: Exception) {
