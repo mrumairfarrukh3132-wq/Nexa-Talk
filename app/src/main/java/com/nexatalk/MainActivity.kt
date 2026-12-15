@@ -10,6 +10,9 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import android.content.pm.PackageManager
 import android.media.AudioManager
+import android.graphics.BitmapFactory
+import android.graphics.Bitmap
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -18,6 +21,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.*
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
@@ -27,6 +31,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Chat
+import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Settings
@@ -35,6 +40,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -82,21 +89,21 @@ private fun showPrivateMessageNotification(context: Context, sender: String, mes
     NotificationManagerCompat.from(context).notify((System.currentTimeMillis() % Int.MAX_VALUE).toInt(), notification)
 }
 
-data class ChatLine(val sender: String, val target: String, val message: String)
+data class ChatLine(val sender: String, val target: String, val message: String, val imagePath: String? = null)
 
 private fun loadMessages(context: Context): List<ChatLine> = try {
     val raw = context.getSharedPreferences("nexa_talk", Context.MODE_PRIVATE).getString("chat_history", "[]") ?: "[]"
     val array = JSONArray(raw)
     (0 until array.length()).mapNotNull { i ->
         val item = array.optJSONObject(i) ?: return@mapNotNull null
-        ChatLine(item.optString("sender"), item.optString("target", "*"), item.optString("message"))
+        ChatLine(item.optString("sender"), item.optString("target", "*"), item.optString("message"), item.optString("imagePath").takeIf { it.isNotBlank() })
     }
 } catch (_: Exception) { emptyList() }
 
 private fun saveMessages(context: Context, messages: List<ChatLine>) {
     val array = JSONArray()
     messages.takeLast(500).forEach { line ->
-        array.put(JSONObject().put("sender", line.sender).put("target", line.target).put("message", line.message))
+        array.put(JSONObject().put("sender", line.sender).put("target", line.target).put("message", line.message).put("imagePath", line.imagePath ?: ""))
     }
     context.getSharedPreferences("nexa_talk", Context.MODE_PRIVATE).edit().putString("chat_history", array.toString()).apply()
 }
@@ -109,6 +116,7 @@ fun NexaTalkApp() {
     var connected by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Not connected") }
     var draft by remember { mutableStateOf("") }
+    var imagePickerStatus by remember { mutableStateOf("") }
     var selectedTarget by remember { mutableStateOf("*") }
     var volume by remember { mutableFloatStateOf(0.8f) }
     var talkPressed by remember { mutableStateOf(false) }
@@ -118,6 +126,28 @@ fun NexaTalkApp() {
     var permissionGranted by remember { mutableStateOf(ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
     val notificationPermissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { }
+    val imagePicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+        if (uri != null) {
+            try {
+                val bitmap = context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                if (bitmap == null) imagePickerStatus = "Could not read this photo"
+                else {
+                    val scale = minOf(1f, 1600f / maxOf(bitmap.width, bitmap.height))
+                    val resized = if (scale < 1f) Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt(), (bitmap.height * scale).toInt(), true) else bitmap
+                    val file = java.io.File(context.cacheDir, "nexa_photo_" + System.currentTimeMillis() + ".jpg")
+                    file.outputStream().use { resized.compress(Bitmap.CompressFormat.JPEG, 82, it) }
+                    if (resized !== bitmap) resized.recycle()
+                    bitmap.recycle()
+                    if (file.length() > 8L * 1024L * 1024L) imagePickerStatus = "Photo is too large (max 8 MB)"
+                    else {
+                        if (engine == null) connect()
+                        engine?.sendImage(file, selectedTarget)
+                        imagePickerStatus = "Sending photo…"
+                    }
+                }
+            } catch (e: Exception) { imagePickerStatus = "Photo error: " + (e.localizedMessage ?: "unknown") }
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= 33 && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
@@ -135,7 +165,8 @@ fun NexaTalkApp() {
                 if (isPrivate) showPrivateMessageNotification(context, peers.firstOrNull { it.id == sender }?.name ?: sender, message)
             },
             { found -> peers.clear(); peers.addAll(found) },
-            { status = it })
+            { status = it },
+            { sender, target, file -> messages.add(ChatLine(if (sender == "You") "You" else sender, if (target == "*") "*" else sender, "", file.absolutePath)) })
         engine = local
         connected = true
         local.setSpeaker(true)
@@ -297,13 +328,18 @@ fun NexaTalkApp() {
                                     ) {
                                         Column(Modifier.padding(horizontal = 15.dp, vertical = 11.dp)) {
                                             Text(if (mine) "You" else item.sender, color = if (mine) Color(0xFFE6D9FF) else Color(0xFF9FE4D0), fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                                            Text(item.message, color = Color.White, fontSize = 14.sp)
+                                            if (item.imagePath != null) {
+                                                val bitmap = remember(item.imagePath) { BitmapFactory.decodeFile(item.imagePath)?.asImageBitmap() }
+                                                if (bitmap != null) Image(bitmap, contentDescription = "Shared photo", modifier = Modifier.widthIn(max = 250.dp).heightIn(max = 250.dp), contentScale = ContentScale.Fit)
+                                            } else Text(item.message, color = Color.White, fontSize = 14.sp)
                                         }
                                     }
                                 }
                             }
                         }
+                        if (imagePickerStatus.isNotBlank()) Text(imagePickerStatus, color = Color(0xFFB7AEC9), fontSize = 11.sp)
                         Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { imagePicker.launch("image/*") }) { Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Send photo", tint = Purple) }
                             OutlinedTextField(value = draft, onValueChange = { draft = it }, modifier = Modifier.weight(1f), shape = RoundedCornerShape(18.dp), placeholder = { Text("Write a message…") }, singleLine = true)
                             Spacer(Modifier.width(7.dp))
                             Button(onClick = {
